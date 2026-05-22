@@ -1,12 +1,19 @@
 import chalk from "chalk";
 
-const Box = { tl: "┌", tr: "┐", bl: "└", br: "┘", h: "─", v: "│" };
+const Box = { tl: "┌", tr: "┐", ml: "├", mr: "┤", bl: "└", br: "┘", h: "─", v: "│" };
 const C = { p: chalk.cyan, s: chalk.green, w: chalk.white, y: chalk.yellow, r: chalk.red, d: chalk.dim };
 let W = 52;
 
+function getTermWidth() {
+  return process.stdout.columns || 120;
+}
+
 export function computeWidth(req, res) {
-  const check = (str) => { W = Math.max(W, str.replace(/\x1B\[[0-9;]*[mGK]/g, "").length + 1); };
-  
+  const check = (str) => {
+    const len = stripAnsi(str).length;
+    W = Math.max(W, len + 1);
+  };
+
   if (req) {
     check(req.method + " " + req.url);
     const h = req.headers || {};
@@ -16,7 +23,7 @@ export function computeWidth(req, res) {
       for (const ln of b.split("\n").slice(0, 15)) check(ln);
     }
   }
-  
+
   if (res) {
     check(String(res.status) + " " + res.statusText);
     const rh = res.headers || {};
@@ -26,70 +33,125 @@ export function computeWidth(req, res) {
       for (const ln of b.split("\n").slice(0, 15)) check(ln);
     }
   }
+
+  // Cap width: use terminal width - 2, or default 80, up to 120
+  const termW = getTermWidth();
+  W = Math.min(W, Math.max(termW - 2, 80), 120);
 }
 
-// Build row: compute plain length first, add styled, then close
-function row(plain, styled) {
-  const p = plain || "";
-  const pLen = p.replace(/\x1B\[[0-9;]*[mGK]/g, "").length;
-  const pad = Math.max(0, W - 1 - pLen);
-  return C.d(Box.v) + " " + (styled || C.w(p)) + " ".repeat(pad) + C.d(Box.v);
+function stripAnsi(str) {
+  return String(str).replace(/\x1B\[[0-9;]*[mGK]/g, "");
+}
+
+// Truncate a string (with ANSI) to a maximum visible character count
+function truncateToWidth(str, max) {
+  let result = "";
+  let idx = 0;
+  let currentLen = 0;
+  while (idx < str.length) {
+    // Skip ANSI escape sequences
+    if (str[idx] === "\x1B" && str[idx + 1] === "[") {
+      const end = str.indexOf("m", idx);
+      if (end !== -1) {
+        result += str.slice(idx, end + 1);
+        idx = end + 1;
+        continue;
+      }
+    }
+    if (currentLen >= max) break;
+    result += str[idx];
+    currentLen++;
+    idx++;
+  }
+  return result;
+}
+
+/**
+ * Build a single box row line.
+ * @param {string} content - The plain text content (without ANSI).
+ * @param {string|null} styled - The styled (with ANSI) version. If null, uses content.
+ */
+function boxRow(content = "", styled = null) {
+  const plain = stripAnsi(content);
+  const plainLen = plain.length;
+  const innerW = Math.max(0, W - 2); // space for content between │ borders
+
+  let displayStr = styled || content;
+
+  if (plainLen >= innerW) {
+    // Truncate: leave room for the ellipsis
+    displayStr = truncateToWidth(displayStr, innerW - 1) + C.w("…");
+  }
+
+  const displayLen = stripAnsi(displayStr).length;
+  const pad = Math.max(0, innerW - displayLen);
+
+  return C.d(Box.v) + " " + displayStr + " ".repeat(pad) + C.d(Box.v);
 }
 
 export function formatRequest(req) {
-  let o = C.d(Box.tl + Box.h.repeat(W) + Box.tr) + "\n";
-  o += row(" REQUEST ", C.p.bold(" REQUEST ")) + "\n";
-  o += row(req.method + " " + req.url, C.p(req.method) + " " + C.w(req.url)) + "\n";
-  o += C.d(Box.bl + Box.h.repeat(W) + Box.br) + "\n";
+  const lines = [];
+  lines.push(C.d(Box.tl + Box.h.repeat(W) + Box.tr));
+  lines.push(boxRow(" REQUEST ", C.p.bold(" REQUEST ")));
+  lines.push(boxRow(req.method + " " + req.url, C.p(req.method) + " " + C.w(req.url)));
+  lines.push(C.d(Box.ml + Box.h.repeat(W) + Box.mr));
 
   const h = req.headers || {};
   if (Object.keys(h).length) {
-    o += row(" Headers ", C.p.bold(" Headers ")) + "\n";
+    lines.push(boxRow(" Headers ", C.p.bold(" Headers ")));
     for (const k of Object.keys(h)) {
-      const kv = k.padEnd(22) + " " + String(h[k]);
-      o += row(kv, C.p(k.padEnd(22)) + " " + C.w(String(h[k]))) + "\n";
+      lines.push(boxRow(k.padEnd(22) + " " + h[k], C.p(k.padEnd(22)) + " " + C.w(String(h[k]))));
     }
+    lines.push(C.d(Box.ml + Box.h.repeat(W) + Box.mr));
   }
 
   if (req.body) {
-    o += row(" Body ", C.p.bold(" Body ")) + "\n";
+    lines.push(boxRow(" Body ", C.p.bold(" Body ")));
     const b = fmtBody(req.body, h["Content-Type"]);
-    for (const ln of b.split("\n").slice(0, 15)) o += row(ln, C.w(ln)) + "\n";
+    for (const ln of b.split("\n").slice(0, 15)) {
+      lines.push(boxRow(ln));
+    }
+    lines.push(C.d(Box.ml + Box.h.repeat(W) + Box.mr));
   }
 
-  o += C.d(Box.bl + Box.h.repeat(W) + Box.br) + "\n";
-  return o;
+  lines.push(C.d(Box.bl + Box.h.repeat(W) + Box.br));
+  return lines.join("\n") + "\n";
 }
 
 export function formatResponse(res) {
-  let o = C.d(Box.tl + Box.h.repeat(W) + Box.tr) + "\n";
-  o += row(" RESPONSE ", C.p.bold(" RESPONSE ")) + "\n";
+  const lines = [];
+  lines.push(C.d(Box.tl + Box.h.repeat(W) + Box.tr));
+  lines.push(boxRow(" RESPONSE ", C.p.bold(" RESPONSE ")));
   const sc = res.status < 300 ? C.s : res.status < 400 ? C.y : C.r;
-  o += row(String(res.status) + " " + res.statusText, sc(String(res.status)) + " " + C.w(res.statusText)) + "\n";
-  o += C.d(Box.bl + Box.h.repeat(W) + Box.br) + "\n";
+  lines.push(boxRow(String(res.status) + " " + res.statusText, sc(String(res.status)) + " " + C.w(res.statusText)));
+  lines.push(C.d(Box.ml + Box.h.repeat(W) + Box.mr));
 
-  o += row(" Headers ", C.p.bold(" Headers ")) + "\n";
+  lines.push(boxRow(" Headers ", C.p.bold(" Headers ")));
   const rh = res.headers || {};
   for (const k of Object.keys(rh)) {
-    const kv = k.padEnd(22) + " " + String(rh[k]);
-    o += row(kv, C.p(k.padEnd(22)) + " " + C.w(String(rh[k]))) + "\n";
+    lines.push(boxRow(k.padEnd(22) + " " + rh[k], C.p(k.padEnd(22)) + " " + C.w(String(rh[k]))));
   }
+  lines.push(C.d(Box.ml + Box.h.repeat(W) + Box.mr));
 
   if (res.body) {
-    o += row(" Body ", C.p.bold(" Body ")) + "\n";
+    lines.push(boxRow(" Body ", C.p.bold(" Body ")));
     const b = fmtBody(res.body, rh["content-type"]);
-    for (const ln of b.split("\n").slice(0, 15)) o += row(ln, C.w(ln)) + "\n";
+    for (const ln of b.split("\n").slice(0, 15)) {
+      lines.push(boxRow(ln));
+    }
+    lines.push(C.d(Box.ml + Box.h.repeat(W) + Box.mr));
   }
 
-  o += C.d(Box.bl + Box.h.repeat(W) + Box.br) + "\n";
-  return o;
+  lines.push(C.d(Box.bl + Box.h.repeat(W) + Box.br));
+  return lines.join("\n") + "\n";
 }
 
 export function formatTiming(t) {
   if (!t) return "";
-  let o = "\n" + C.d(Box.tl + Box.h.repeat(W) + Box.tr) + "\n";
-  o += row(" TIMING ", C.p.bold(" TIMING ")) + "\n";
-  o += C.d(Box.bl + Box.h.repeat(W) + Box.br) + "\n";
+  const lines = [];
+  lines.push(C.d(Box.tl + Box.h.repeat(W) + Box.tr));
+  lines.push(boxRow(" TIMING ", C.p.bold(" TIMING ")));
+  lines.push(C.d(Box.ml + Box.h.repeat(W) + Box.mr));
 
   const ph = [["DNS", t.dns], ["TCP", t.tcp], ["TLS", t.tls], ["TTFB", t.ttfb], ["DL", t.download], ["Total", t.total]];
   const mx = Math.max(...ph.map(([, v]) => v || 0), 0.001);
@@ -101,11 +163,12 @@ export function formatTiming(t) {
     const bar = "▓".repeat(bl) + "░".repeat(bw - bl);
     const col = ms / t.total > 0.5 ? C.r : ms / t.total > 0.25 ? C.y : C.s;
     const content = l.padEnd(6) + bar + " " + ms.toFixed(0) + " ms";
-    o += row(content, C.d(l.padEnd(6)) + col(bar) + " " + C.w(ms.toFixed(0) + " ms")) + "\n";
+    const styled = C.d(l.padEnd(6)) + col(bar) + " " + C.w(ms.toFixed(0) + " ms");
+    lines.push(boxRow(content, styled));
   }
 
-  o += C.d(Box.bl + Box.h.repeat(W) + Box.br) + "\n\n";
-  return o;
+  lines.push(C.d(Box.bl + Box.h.repeat(W) + Box.br));
+  return lines.join("\n") + "\n\n";
 }
 
 function fmtBody(b, ct) {
