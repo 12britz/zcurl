@@ -1,11 +1,20 @@
 import chalk from "chalk";
 
 const Box = { tl: "┌", tr: "┐", ml: "├", mr: "┤", bl: "└", br: "┘", h: "─", v: "│" };
-const C = { p: chalk.cyan, s: chalk.green, w: chalk.white, y: chalk.yellow, r: chalk.red, d: chalk.dim };
+let C = { p: chalk.cyan, s: chalk.green, w: chalk.white, y: chalk.yellow, r: chalk.red, d: chalk.dim };
 let W = 52;
 
 function getTermWidth() {
   return process.stdout.columns || 120;
+}
+
+export function applyTheme(themeName) {
+  const themes = {
+    dark:  { p: chalk.cyan, s: chalk.green, w: chalk.white, y: chalk.yellow, r: chalk.red, d: chalk.dim },
+    light: { p: chalk.blue, s: chalk.green, w: chalk.black, y: chalk.yellowBright, r: chalk.red, d: chalk.gray },
+    neon:  { p: chalk.hex("#ff00ff"), s: chalk.hex("#00ff88"), w: chalk.white, y: chalk.hex("#ffff00"), r: chalk.hex("#ff0055"), d: chalk.dim },
+  };
+  C = themes[themeName] || themes.dark;
 }
 
 export function computeWidth(req, res) {
@@ -100,7 +109,9 @@ export function formatRequest(req) {
   if (Object.keys(h).length) {
     lines.push(boxRow(" Headers ", C.p.bold(" Headers ")));
     for (const k of Object.keys(h)) {
-      lines.push(boxRow(k.padEnd(22) + " " + h[k], C.p(k.padEnd(22)) + " " + C.w(String(h[k]))));
+      const val = String(h[k]);
+      const display = val.length > 60 ? val.slice(0, 57) + "..." : val;
+      lines.push(boxRow(k.padEnd(22) + " " + display, C.p(k.padEnd(22)) + " " + C.w(display)));
     }
     lines.push(C.d(Box.ml + Box.h.repeat(W) + Box.mr));
   }
@@ -122,14 +133,21 @@ export function formatResponse(res) {
   const lines = [];
   lines.push(C.d(Box.tl + Box.h.repeat(W) + Box.tr));
   lines.push(boxRow(" RESPONSE ", C.p.bold(" RESPONSE ")));
+
   const sc = res.status < 300 ? C.s : res.status < 400 ? C.y : C.r;
-  lines.push(boxRow(String(res.status) + " " + res.statusText, sc(String(res.status)) + " " + C.w(res.statusText)));
+  const statusBadge = res.status < 200 ? " ? " : res.status < 300 ? " ✓ " : res.status < 400 ? " ↻ " : " ✗ ";
+  lines.push(boxRow(
+    String(res.status) + " " + res.statusText,
+    sc.bold(statusBadge + String(res.status)) + " " + C.w(res.statusText)
+  ));
   lines.push(C.d(Box.ml + Box.h.repeat(W) + Box.mr));
 
   lines.push(boxRow(" Headers ", C.p.bold(" Headers ")));
   const rh = res.headers || {};
   for (const k of Object.keys(rh)) {
-    lines.push(boxRow(k.padEnd(22) + " " + rh[k], C.p(k.padEnd(22)) + " " + C.w(String(rh[k]))));
+    const val = String(rh[k]);
+    const display = val.length > 60 ? val.slice(0, 57) + "..." : val;
+    lines.push(boxRow(k.padEnd(22) + " " + display, C.p(k.padEnd(22)) + " " + C.w(display)));
   }
   lines.push(C.d(Box.ml + Box.h.repeat(W) + Box.mr));
 
@@ -153,12 +171,12 @@ export function formatTiming(t) {
   lines.push(boxRow(" TIMING ", C.p.bold(" TIMING ")));
   lines.push(C.d(Box.ml + Box.h.repeat(W) + Box.mr));
 
-  const ph = [["DNS", t.dns], ["TCP", t.tcp], ["TLS", t.tls], ["TTFB", t.ttfb], ["DL", t.download], ["Total", t.total]];
+  const ph = [["TTFB", t.ttfb], ["DL", t.download], ["Total", t.total]];
   const mx = Math.max(...ph.map(([, v]) => v || 0), 0.001);
   const bw = 14;
 
   for (const [l, ms] of ph) {
-    if (!ms) continue;
+    if (ms === undefined || ms === null) continue;
     const bl = Math.max(1, Math.round((ms / mx) * bw));
     const bar = "▓".repeat(bl) + "░".repeat(bw - bl);
     const col = ms / t.total > 0.5 ? C.r : ms / t.total > 0.25 ? C.y : C.s;

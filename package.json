@@ -1,6 +1,6 @@
 {
   "name": "@12britz/zcurl",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A beautifully colored curl alternative with stunning box-style output",
   "type": "module",
   "main": "src/index.js",
@@ -25,17 +25,21 @@
   ],
   "author": "12britz",
   "license": "MIT",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
   "engines": {
-    "node": ">=16.0.0"
+    "node": ">=18.0.0"
   },
   "dependencies": {
-    "chalk": "^5.3.0",
-    "cli-table3": "^0.6.5",
-    "node-fetch": "^3.3.2",
-    "xcurl": "^2.1.2"
+    "chalk": "^5.3.0"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/12britz/zcurl"
+    "url": "git+https://github.com/12britz/zcurl.git"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.9"
   }
 }

@@ -14,6 +14,13 @@ export function parseArgs(argv) {
     queryParams: {},
     count: 1,
     concurrency: 1,
+    cookie: null,
+    cookieJar: null,
+    watch: 0,
+    theme: "dark",
+    jq: null,
+    repl: false,
+    export: null,
   };
 
   let i = 0;
@@ -145,6 +152,41 @@ export function parseArgs(argv) {
         result.timeout = (parseInt(argv[i], 10) || 30) * 1000;
         break;
 
+      case "--cookie":
+        i++;
+        result.cookie = argv[i] || "";
+        break;
+
+      case "--cookie-jar":
+        i++;
+        result.cookieJar = argv[i] || "";
+        break;
+
+      case "-w":
+      case "--watch":
+        i++;
+        result.watch = parseInt(argv[i], 10) || 5;
+        break;
+
+      case "--theme":
+        i++;
+        result.theme = argv[i] || "dark";
+        break;
+
+      case "--jq":
+        i++;
+        result.jq = argv[i] || ".";
+        break;
+
+      case "--repl":
+        result.repl = true;
+        break;
+
+      case "--export":
+        i++;
+        result.export = argv[i] || "curl";
+        break;
+
       case "--help":
       case "-h":
         showHelp();
@@ -190,8 +232,7 @@ export function parseArgs(argv) {
 }
 
 function showHelp() {
-  console.log(`
-zcurl — a beautifully colored curl alternative
+  console.log(`\nzcurl — a beautifully colored curl alternative
 
 USAGE:
   zcurl <URL>                          Make a GET request
@@ -224,6 +265,25 @@ FLAGS:
 OUTPUT:
   -o, --output <file>       Save response body to file
   --download                Download response as file
+
+COOKIES:
+  --cookie <str>            Send cookies (e.g., --cookie "session=abc; theme=dark")
+  --cookie-jar <file>       Save/load cookies from file (enables session cookies)
+
+WATCH:
+  -w, --watch <sec>         Poll URL every N seconds, highlight changes
+
+FILTERING:
+  --jq <query>              Filter JSON response (e.g., --jq '.data.items[].name')
+
+STYLE:
+  --theme <name>            Color theme: dark (default), light, neon
+
+EXPORT:
+  --export <format>         Export request as curl|python|node (no actual request made)
+
+INTERACTIVE:
+  --repl                    Start interactive REPL mode
 
 HISTORY:
   --replay                  Replay the last request
